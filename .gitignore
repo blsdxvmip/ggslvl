@@ -1,0 +1,5 @@
+app-debug.apk
+.gradle/
+build/
+app/build/
+local.properties

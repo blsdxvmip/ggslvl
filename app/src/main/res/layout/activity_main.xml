@@ -49,6 +49,15 @@
         android:text="Сбросить на встроенное расписание"
         android:textColor="#8E8E93" />
 
+    <Button
+        android:id="@+id/btn_check_update"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:backgroundTint="#16161A"
+        android:text="Скачать обновление приложения"
+        android:textColor="#0A84FF" />
+
     <LinearLayout
         android:id="@+id/web_container"
         android:layout_width="match_parent"
