@@ -68,8 +68,8 @@ class MainActivity : AppCompatActivity() {
             const map = { date: -1, time: -1, subject: -1, type: -1, room: -1 };
             for (let r = 0; r < Math.min(grid.length, 5); r++) {
               const lower = (grid[r] || []).map(c => (c || '').toLowerCase());
-              const subjIdx = lower.findIndex(c => /дисциплин|предмет/.test(c));
-              const roomIdx = lower.findIndex(c => /ауд|каб|помещ/.test(c));
+              const subjIdx = lower.findIndex(c => /курс|дисциплин|предмет/.test(c));
+              const roomIdx = lower.findIndex(c => /место|ауд|каб|помещ/.test(c));
               if (subjIdx !== -1 || roomIdx !== -1) {
                 map.date = lower.findIndex(c => /дата/.test(c));
                 map.time = lower.findIndex(c => /время/.test(c));
@@ -133,7 +133,7 @@ class MainActivity : AppCompatActivity() {
               const subject = colMap.subject !== -1
                 ? (row[colMap.subject] || '')
                 : (row[timeIdx + 1] || '');
-              if (!subject || /дисциплин|предмет/i.test(subject)) continue;
+              if (!subject || /^(курс|дисциплина|предмет)$/i.test(subject)) continue;
 
               let type = '';
               if (colMap.type !== -1) {
@@ -141,8 +141,9 @@ class MainActivity : AppCompatActivity() {
               } else if (row.length > timeIdx + 3) {
                 type = (row[timeIdx + 3] || '').toLowerCase();
               }
+              if (/экз/i.test(type)) type = 'экз';
 
-              const ROOM_RE = /^\d{2,4}\s*[а-яa-z]?$/i;
+              const ROOM_RE = /^\d{2,4}\s*[а-яa-z]?(\s+[а-яa-z])?$/i;
               const ONLINE_RE = /^(онлайн|дист|дот|сдо|zoom|teams|вебинар|спортзал)/i;
               const TEACHER_RE = /^[А-ЯЁ][а-яё\-]+\s+[А-ЯЁ]\.\s*[А-ЯЁ]?\.?$/;
 
@@ -159,6 +160,7 @@ class MainActivity : AppCompatActivity() {
                   }
                 }
               }
+              room = room.replace(/^(\d{2,4}[а-яa-z])\s+[а-яa-z]$/i, '$' + '1');
 
               const start = normTime(timeMatch[1]);
               const end = normTime(timeMatch[2]);
