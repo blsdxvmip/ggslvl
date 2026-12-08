@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
             for (let r = 0; r < Math.min(grid.length, 5); r++) {
               const lower = (grid[r] || []).map(c => (c || '').toLowerCase());
               const subjIdx = lower.findIndex(c => /дисциплин|предмет/.test(c));
-              const roomIdx = lower.findIndex(c => /аудитор|кабинет|каб\.?/.test(c));
+              const roomIdx = lower.findIndex(c => /ауд|каб|помещ/.test(c));
               if (subjIdx !== -1 || roomIdx !== -1) {
                 map.date = lower.findIndex(c => /дата/.test(c));
                 map.time = lower.findIndex(c => /время/.test(c));
@@ -142,15 +142,19 @@ class MainActivity : AppCompatActivity() {
                 type = (row[timeIdx + 3] || '').toLowerCase();
               }
 
+              const ROOM_RE = /^\d{2,4}\s*[а-яa-z]?$/i;
+              const ONLINE_RE = /^(онлайн|дист|дот|сдо|zoom|teams|вебинар|спортзал)/i;
+              const TEACHER_RE = /^[А-ЯЁ][а-яё\-]+\s+[А-ЯЁ]\.\s*[А-ЯЁ]?\.?$/;
+
               let room = '';
-              if (colMap.room !== -1 && row[colMap.room]) {
+              if (colMap.room !== -1 && row[colMap.room] && !TEACHER_RE.test(row[colMap.room])) {
                 room = row[colMap.room];
-              } else if (row.length > timeIdx + 4 && row[timeIdx + 4]) {
-                room = row[timeIdx + 4];
-              } else {
-                for (let j = timeIdx + 2; j < row.length; j++) {
-                  if (/^\d{2,4}[а-яa-z\-]*$/i.test(row[j] || '')) {
-                    room = row[j];
+              }
+              if (!room || (!ROOM_RE.test(room) && !ONLINE_RE.test(room))) {
+                for (let j = timeIdx + 1; j < row.length; j++) {
+                  const val = row[j] || '';
+                  if (ROOM_RE.test(val) || ONLINE_RE.test(val)) {
+                    room = val;
                     break;
                   }
                 }
