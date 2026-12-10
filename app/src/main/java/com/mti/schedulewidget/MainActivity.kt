@@ -6,10 +6,12 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -19,6 +21,7 @@ import java.util.Calendar
 class MainActivity : AppCompatActivity() {
 
     private lateinit var statusText: TextView
+    private lateinit var menuContainer: ScrollView
     private lateinit var webContainer: LinearLayout
     private lateinit var webView: WebView
 
@@ -104,17 +107,19 @@ class MainActivity : AppCompatActivity() {
             let currentDate = null;
 
             for (const row of grid) {
-              if (!row || row.length < 3) continue;
+              if (!row || row.length === 0) continue;
 
               if (colMap.date !== -1 && row[colMap.date]) {
                 const d = normDate(row[colMap.date]);
                 if (d) currentDate = d;
               } else {
-                for (let i = 0; i < Math.min(2, row.length); i++) {
+                for (let i = 0; i < row.length; i++) {
                   const d = normDate(row[i]);
                   if (d) { currentDate = d; break; }
                 }
               }
+
+              if (row.length < 3) continue;
 
               let timeIdx = -1;
               let timeMatch = null;
@@ -193,6 +198,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         statusText = findViewById(R.id.status_text)
+        menuContainer = findViewById(R.id.menu_container)
         webContainer = findViewById(R.id.web_container)
         webView = findViewById(R.id.lms_webview)
 
@@ -205,12 +211,24 @@ class MainActivity : AppCompatActivity() {
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
-        webView.settings.javaScriptEnabled = true
-        webView.settings.domStorageEnabled = true
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+        }
+        webView.isFocusable = true
+        webView.isFocusableInTouchMode = true
         webView.webViewClient = WebViewClient()
+        webView.webChromeClient = WebChromeClient()
 
         btnOpenLms.setOnClickListener {
+            menuContainer.visibility = View.GONE
             webContainer.visibility = View.VISIBLE
+            webView.requestFocus()
             webView.loadUrl(ScheduleData.LMS_URL)
         }
 
@@ -228,6 +246,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                     webContainer.visibility = View.GONE
+                    menuContainer.visibility = View.VISIBLE
                     refreshStatus()
                 } else {
                     Toast.makeText(
@@ -241,6 +260,7 @@ class MainActivity : AppCompatActivity() {
 
         btnCloseWeb.setOnClickListener {
             webContainer.visibility = View.GONE
+            menuContainer.visibility = View.VISIBLE
         }
 
         btnRefresh.setOnClickListener {
@@ -262,6 +282,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshStatus()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (webContainer.visibility == View.VISIBLE) {
+            if (webView.canGoBack()) {
+                webView.goBack()
+            } else {
+                webContainer.visibility = View.GONE
+                menuContainer.visibility = View.VISIBLE
+            }
+            return
+        }
+        super.onBackPressed()
     }
 
     private fun decodeJsString(raw: String?): String {
