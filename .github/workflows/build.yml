@@ -3,6 +3,9 @@ name: Build Android APK
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'ios/**'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
