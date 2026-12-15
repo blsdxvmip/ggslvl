@@ -44,6 +44,15 @@
                 android:textColor="#FFFFFF" />
 
             <Button
+                android:id="@+id/btn_credentials"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#1E1E24"
+                android:text="Настроить автовход в LMS"
+                android:textColor="#FFD60A" />
+
+            <Button
                 android:id="@+id/btn_refresh_widget"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

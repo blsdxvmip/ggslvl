@@ -26,6 +26,8 @@ object ScheduleData {
     private const val PREFS_NAME = "mti_schedule_prefs"
     private const val KEY_SCHEDULE_JSON = "schedule_json"
     private const val KEY_UPDATED_AT = "updated_at"
+    private const val KEY_LMS_LOGIN = "lms_login"
+    private const val KEY_LMS_PASS = "lms_pass"
 
     const val LMS_URL = "https://lms.mti.moscow/schedule/academ"
 
@@ -182,6 +184,29 @@ object ScheduleData {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_UPDATED_AT, null)
     }
+
+    fun saveCredentials(context: Context, login: String, pass: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_LMS_LOGIN, login.trim())
+            .putString(KEY_LMS_PASS, pass)
+            .apply()
+    }
+
+    fun clearCredentials(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .remove(KEY_LMS_LOGIN)
+            .remove(KEY_LMS_PASS)
+            .apply()
+    }
+
+    fun getSavedLogin(context: Context): String? =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_LMS_LOGIN, null)
+
+    fun getSavedPassword(context: Context): String? =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_LMS_PASS, null)
+
+    fun hasCredentials(context: Context): Boolean =
+        !getSavedLogin(context).isNullOrBlank() && !getSavedPassword(context).isNullOrEmpty()
 
     fun loadSchedule(context: Context): Map<String, List<Lesson>> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

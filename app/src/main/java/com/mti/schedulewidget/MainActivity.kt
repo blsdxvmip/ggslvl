@@ -4,18 +4,23 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Calendar
 
 class MainActivity : AppCompatActivity() {
@@ -24,9 +29,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var menuContainer: ScrollView
     private lateinit var webContainer: LinearLayout
     private lateinit var webView: WebView
+    private lateinit var btnCredentials: Button
+    private lateinit var btnUpdate: Button
+
+    private var autoSyncActive = false
+    private var autoLoginTried = false
+    private var redirectedAfterLogin = false
 
     private val releaseApkUrl =
         "https://github.com/blsdxvmip/ggslvl/releases/download/latest/app-debug.apk"
+    private val gradleCheckUrl =
+        "https://raw.githubusercontent.com/blsdxvmip/ggslvl/main/app/build.gradle.kts"
 
     // Точный 2D-парсер с учётом rowspan/colspan и заголовков колонок
     private val lmsExtractJs = """
@@ -192,6 +205,53 @@ class MainActivity : AppCompatActivity() {
         })();
     """.trimIndent()
 
+    private fun makeAutoLoginJs(login: String, password: String): String {
+        val loginJson = JSONObject.quote(login)
+        val passJson = JSONObject.quote(password)
+        return """
+            (function() {
+              const LOGIN = $loginJson;
+              const PASS = $passJson;
+              const passEl =
+                document.getElementById('popupPassword') ||
+                Array.from(document.querySelectorAll('input[type="password"]')).find(
+                  el => el.style.display !== 'none' && el.offsetParent !== null && !el.disabled
+                );
+              if (!passEl) return 'no_form';
+
+              const form = document.getElementById('popupLogin') || passEl.closest('form') || document;
+              const loginEl =
+                document.getElementById('popupUsername') ||
+                form.querySelector('input[name*="login" i], input[name*="user" i], input[name*="email" i]') ||
+                Array.from(form.querySelectorAll('input[type="text"], input[type="email"]')).find(
+                  el => el.style.display !== 'none' && el.offsetParent !== null && !el.disabled
+                );
+              if (!loginEl) return 'no_login';
+
+              loginEl.value = LOGIN;
+              loginEl.dispatchEvent(new Event('input', { bubbles: true }));
+              loginEl.dispatchEvent(new Event('change', { bubbles: true }));
+
+              passEl.value = PASS;
+              passEl.dispatchEvent(new Event('input', { bubbles: true }));
+              passEl.dispatchEvent(new Event('change', { bubbles: true }));
+
+              const submitBtn = document.getElementById('popupLoginBtn') ||
+                form.querySelector('button[type="submit"], input[type="submit"]');
+              if (window.${'$'} && ${'$'}('#popupLogin').length) {
+                ${'$'}('#popupLogin').submit();
+              } else if (submitBtn) {
+                submitBtn.click();
+              } else if (passEl.form) {
+                passEl.form.submit();
+              } else {
+                return 'no_submit';
+              }
+              return 'submitted';
+            })();
+        """.trimIndent()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -203,11 +263,12 @@ class MainActivity : AppCompatActivity() {
         webView = findViewById(R.id.lms_webview)
 
         val btnOpenLms = findViewById<Button>(R.id.btn_open_lms)
+        btnCredentials = findViewById(R.id.btn_credentials)
         val btnExtract = findViewById<Button>(R.id.btn_extract)
         val btnCloseWeb = findViewById<Button>(R.id.btn_close_web)
         val btnRefresh = findViewById<Button>(R.id.btn_refresh_widget)
         val btnReset = findViewById<Button>(R.id.btn_reset_schedule)
-        val btnUpdate = findViewById<Button>(R.id.btn_check_update)
+        btnUpdate = findViewById(R.id.btn_check_update)
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -222,43 +283,29 @@ class MainActivity : AppCompatActivity() {
         }
         webView.isFocusable = true
         webView.isFocusableInTouchMode = true
-        webView.webViewClient = WebViewClient()
         webView.webChromeClient = WebChromeClient()
-
-        btnOpenLms.setOnClickListener {
-            menuContainer.visibility = View.GONE
-            webContainer.visibility = View.VISIBLE
-            webView.requestFocus()
-            webView.loadUrl(ScheduleData.LMS_URL)
-        }
-
-        btnExtract.setOnClickListener {
-            webView.evaluateJavascript(lmsExtractJs) { raw ->
-                val unescaped = decodeJsString(raw)
-                val parsed = ScheduleData.parseScheduleJson(unescaped)
-                if (parsed.isNotEmpty()) {
-                    ScheduleData.saveScheduleJson(this, unescaped)
-                    ScheduleWidgetProvider.updateAllWidgets(this)
-                    val totalLessons = parsed.values.sumOf { it.size }
-                    Toast.makeText(
-                        this,
-                        "Загружено дней: ${parsed.size}, пар: $totalLessons",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    webContainer.visibility = View.GONE
-                    menuContainer.visibility = View.VISIBLE
-                    refreshStatus()
-                } else {
-                    Toast.makeText(
-                        this,
-                        "Таблица не найдена. Войди в LMS и дождись загрузки расписания.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (!autoSyncActive) return
+                tryAutoExtractOrLogin(url ?: "")
             }
         }
 
+        btnOpenLms.setOnClickListener {
+            startLmsSync()
+        }
+
+        btnCredentials.setOnClickListener {
+            showCredentialsDialog()
+        }
+
+        btnExtract.setOnClickListener {
+            extractScheduleFromWebView(showErrorToast = true)
+        }
+
         btnCloseWeb.setOnClickListener {
+            autoSyncActive = false
             webContainer.visibility = View.GONE
             menuContainer.visibility = View.VISIBLE
         }
@@ -282,6 +329,150 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshStatus()
+        checkLatestVersionAsync()
+    }
+
+    private fun startLmsSync() {
+        autoSyncActive = true
+        autoLoginTried = false
+        redirectedAfterLogin = false
+        menuContainer.visibility = View.GONE
+        webContainer.visibility = View.VISIBLE
+        webView.requestFocus()
+        webView.loadUrl(ScheduleData.LMS_URL)
+    }
+
+    private fun tryAutoExtractOrLogin(currentUrl: String) {
+        webView.evaluateJavascript(lmsExtractJs) { raw ->
+            val unescaped = decodeJsString(raw)
+            val parsed = ScheduleData.parseScheduleJson(unescaped)
+            if (parsed.isNotEmpty()) {
+                autoSyncActive = false
+                ScheduleData.saveScheduleJson(this, unescaped)
+                ScheduleWidgetProvider.updateAllWidgets(this)
+                val totalLessons = parsed.values.sumOf { it.size }
+                Toast.makeText(
+                    this,
+                    "Обновлено автоматически: дней ${parsed.size}, пар $totalLessons",
+                    Toast.LENGTH_LONG
+                ).show()
+                webContainer.visibility = View.GONE
+                menuContainer.visibility = View.VISIBLE
+                refreshStatus()
+                return@evaluateJavascript
+            }
+
+            if (ScheduleData.hasCredentials(this)) {
+                if (!autoLoginTried) {
+                    val login = ScheduleData.getSavedLogin(this) ?: return@evaluateJavascript
+                    val pass = ScheduleData.getSavedPassword(this) ?: return@evaluateJavascript
+                    webView.evaluateJavascript(makeAutoLoginJs(login, pass)) { loginRaw ->
+                        val res = decodeJsString(loginRaw)
+                        if (res == "submitted") {
+                            autoLoginTried = true
+                        }
+                    }
+                } else if (!redirectedAfterLogin && !currentUrl.contains("/schedule/academ")) {
+                    redirectedAfterLogin = true
+                    webView.loadUrl(ScheduleData.LMS_URL)
+                }
+            }
+        }
+    }
+
+    private fun extractScheduleFromWebView(showErrorToast: Boolean) {
+        webView.evaluateJavascript(lmsExtractJs) { raw ->
+            val unescaped = decodeJsString(raw)
+            val parsed = ScheduleData.parseScheduleJson(unescaped)
+            if (parsed.isNotEmpty()) {
+                autoSyncActive = false
+                ScheduleData.saveScheduleJson(this, unescaped)
+                ScheduleWidgetProvider.updateAllWidgets(this)
+                val totalLessons = parsed.values.sumOf { it.size }
+                Toast.makeText(
+                    this,
+                    "Загружено дней: ${parsed.size}, пар: $totalLessons",
+                    Toast.LENGTH_LONG
+                ).show()
+                webContainer.visibility = View.GONE
+                menuContainer.visibility = View.VISIBLE
+                refreshStatus()
+            } else if (showErrorToast) {
+                Toast.makeText(
+                    this,
+                    "Таблица не найдена. Войди в LMS и дождись загрузки расписания.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun showCredentialsDialog() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        val loginInput = EditText(this).apply {
+            hint = "Логин / Email от LMS"
+            setText(ScheduleData.getSavedLogin(this@MainActivity) ?: "")
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        val passInput = EditText(this).apply {
+            hint = "Пароль"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        container.addView(loginInput)
+        container.addView(passInput)
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Автовход в lms.mti.moscow")
+            .setView(container)
+            .setPositiveButton("Сохранить и обновить") { _, _ ->
+                val l = loginInput.text.toString().trim()
+                val p = passInput.text.toString()
+                if (l.isNotEmpty() && p.isNotEmpty()) {
+                    ScheduleData.saveCredentials(this, l, p)
+                    refreshStatus()
+                    startLmsSync()
+                } else {
+                    Toast.makeText(this, "Введи логин и пароль", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Отмена", null)
+
+        if (ScheduleData.hasCredentials(this)) {
+            builder.setNeutralButton("Удалить вход") { _, _ ->
+                ScheduleData.clearCredentials(this)
+                refreshStatus()
+                Toast.makeText(this, "Сохранённый вход удалён", Toast.LENGTH_SHORT).show()
+            }
+        }
+        builder.show()
+    }
+
+    private fun checkLatestVersionAsync() {
+        Thread {
+            try {
+                val conn = URL("$gradleCheckUrl?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                if (conn.responseCode == 200) {
+                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    val codeMatch = Regex("""versionCode\s*=\s*(\d+)""").find(text)
+                    val nameMatch = Regex("""versionName\s*=\s*"([^"]+)"""").find(text)
+                    val remoteCode = codeMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val remoteName = nameMatch?.groupValues?.get(1) ?: ""
+                    @Suppress("DEPRECATION")
+                    val localCode = packageManager.getPackageInfo(packageName, 0).versionCode
+                    if (remoteCode > localCode && remoteName.isNotEmpty()) {
+                        runOnUiThread {
+                            btnUpdate.text = "Доступно обновление v$remoteName — скачать"
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     @Suppress("DEPRECATION")
@@ -290,6 +481,7 @@ class MainActivity : AppCompatActivity() {
             if (webView.canGoBack()) {
                 webView.goBack()
             } else {
+                autoSyncActive = false
                 webContainer.visibility = View.GONE
                 menuContainer.visibility = View.VISIBLE
             }
@@ -315,7 +507,12 @@ class MainActivity : AppCompatActivity() {
         val ver = try {
             packageManager.getPackageInfo(packageName, 0).versionName
         } catch (_: Exception) {
-            "1.1"
+            "1.5"
+        }
+        btnCredentials.text = if (ScheduleData.hasCredentials(this)) {
+            "Изменить логин/пароль LMS (${ScheduleData.getSavedLogin(this)})"
+        } else {
+            "Настроить автовход в LMS"
         }
         val day = ScheduleData.resolveDay(schedule, Calendar.getInstance())
         val preview = if (day != null) {
