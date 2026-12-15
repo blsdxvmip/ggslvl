@@ -2,7 +2,7 @@
 // Расписание МТИ • Scriptable 4×2 (Medium) + надёжный автосинк с lms.mti.moscow
 // ============================================================================
 
-const SCRIPT_VERSION = "1.5";
+const SCRIPT_VERSION = "1.6";
 
 const CONFIG = {
   lmsUrl: "https://lms.mti.moscow/schedule/academ",
@@ -396,7 +396,9 @@ function makeAutoLoginJS(login, password) {
       form.querySelector('button[type="submit"], input[type="submit"]') ||
       Array.from(form.querySelectorAll('button, a')).find(b => /войти|вход|login|sign in/i.test(b.innerText || ''));
 
-    if (submitBtn) {
+    if (window.$ && $('#popupLogin').length) {
+      $('#popupLogin').submit();
+    } else if (submitBtn) {
       submitBtn.click();
     } else if (passEl.form) {
       passEl.form.submit();
@@ -810,16 +812,19 @@ function summarizeDayForAlert(schedule) {
   return `Ближайший день (${day.key}):\n` + lines.join("\n");
 }
 
-async function updateScriptFromGitHub() {
+async function updateScriptFromGitHub(onlyIfNewer = false) {
   try {
     const req = new Request(`${CONFIG.scriptUpdateUrl}?t=${Date.now()}`);
-    req.timeoutInterval = 15;
+    req.timeoutInterval = onlyIfNewer ? 5 : 15;
     const code = await req.loadString();
     if (!code || code.length < 500 || !code.includes("SCRIPT_VERSION")) {
-      return { ok: false, reason: "Получен некорректный файл с GitHub." };
+      return { ok: false, updated: false, reason: "Получен некорректный файл с GitHub." };
     }
     const m = code.match(/const SCRIPT_VERSION\s*=\s*"([^"]+)"/);
     const remoteVer = m ? m[1] : "?";
+    if (onlyIfNewer && remoteVer === SCRIPT_VERSION) {
+      return { ok: true, updated: false, remoteVer };
+    }
     const scriptPath = module.filename;
     let fm = FileManager.local();
     try {
@@ -827,9 +832,9 @@ async function updateScriptFromGitHub() {
       if (icloud.fileExists(scriptPath)) fm = icloud;
     } catch (e) {}
     fm.writeString(scriptPath, code);
-    return { ok: true, remoteVer };
+    return { ok: true, updated: true, remoteVer };
   } catch (e) {
-    return { ok: false, reason: String(e) };
+    return { ok: false, updated: false, reason: String(e) };
   }
 }
 
@@ -841,7 +846,8 @@ if (config.runsInWidget) {
   const widget = await createWidget();
   Script.setWidget(widget);
 } else if (args.shortcutParameter === "sync") {
-  // Тихая автосинхронизация из приложения «Команды» (Shortcuts)
+  // Тихая автосинхронизация из приложения «Команды» (Shortcuts) + автообновление кода
+  await updateScriptFromGitHub(true);
   await syncFromLMS(true);
 } else {
   const bgFm = getBgFM();
@@ -868,12 +874,14 @@ if (config.runsInWidget) {
   const res = await a.presentSheet();
 
   if (res === 0) {
+    const autoUpd = await updateScriptFromGitHub(true);
     const sync = await syncFromLMS(false);
+    const updNote = autoUpd && autoUpd.updated ? `\n\nСкрипт также обновлён до v${autoUpd.remoteVer}.` : "";
     const info = new Alert();
     info.title = sync.ok ? "Расписание обновлено" : "Не удалось загрузить";
     info.message = sync.ok
-      ? `Загружено дней: ${sync.days}, пар: ${sync.total}.\n\n${summarizeDayForAlert(sync.data)}`
-      : "Проверь логин/пароль или войди в открывшемся окне, дождись таблицы и нажми «Готово».";
+      ? `Загружено дней: ${sync.days}, пар: ${sync.total}.\n\n${summarizeDayForAlert(sync.data)}${updNote}`
+      : `Проверь логин/пароль или войди в открывшемся окне, дождись таблицы и нажми «Готово».${updNote}`;
     info.addAction("ОК");
     await info.presentAlert();
     if (sync.ok) {
