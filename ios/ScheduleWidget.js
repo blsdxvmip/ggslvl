@@ -2,7 +2,7 @@
 // Расписание МТИ • Scriptable 4×2 (Medium) + надёжный автосинк с lms.mti.moscow
 // ============================================================================
 
-const SCRIPT_VERSION = "1.4";
+const SCRIPT_VERSION = "1.5";
 
 const CONFIG = {
   lmsUrl: "https://lms.mti.moscow/schedule/academ",
@@ -368,15 +368,21 @@ function makeAutoLoginJS(login, password) {
   }
 
   try {
-    const passEl = document.querySelector('input[type="password"]');
+    const passEl =
+      document.getElementById('popupPassword') ||
+      Array.from(document.querySelectorAll('input[type="password"]')).find(
+        el => el.style.display !== 'none' && el.offsetParent !== null && !el.disabled
+      ) ||
+      document.querySelector('input[type="password"]');
     if (!passEl) return { submitted: false, reason: 'no_form' };
 
-    const form = passEl.closest('form') || document;
+    const form = document.getElementById('popupLogin') || passEl.closest('form') || document;
     const loginCandidates = Array.from(
       form.querySelectorAll('input[type="text"], input[type="email"], input:not([type])')
-    ).filter(el => el !== passEl && el.offsetParent !== null && !el.disabled);
+    ).filter(el => el !== passEl && el.style.display !== 'none' && el.offsetParent !== null && !el.disabled);
 
     const loginEl =
+      document.getElementById('popupUsername') ||
       form.querySelector('input[name*="login" i], input[name*="user" i], input[name*="email" i]') ||
       loginCandidates[0];
 
@@ -386,6 +392,7 @@ function makeAutoLoginJS(login, password) {
     setNativeValue(passEl, PASS);
 
     const submitBtn =
+      document.getElementById('popupLoginBtn') ||
       form.querySelector('button[type="submit"], input[type="submit"]') ||
       Array.from(form.querySelectorAll('button, a')).find(b => /войти|вход|login|sign in/i.test(b.innerText || ''));
 
